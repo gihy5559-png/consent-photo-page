@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>مشاركة صورة بموافقتك</title>
+  <style>
+    body { margin:0; padding:24px 14px; font-family:Arial,sans-serif; background:#f3f5f8; color:#17202a; }
+    main { max-width:440px; margin:30px auto; padding:24px; background:#fff; border-radius:16px; box-shadow:0 5px 24px #00000012; }
+    h1 { font-size:24px; margin-top:0; }
+    p { line-height:1.7; }
+    .notice { padding:12px; border-radius:10px; background:#eef5ff; }
+    button { width:100%; border:0; border-radius:10px; padding:14px; margin-top:12px; font-size:16px; cursor:pointer; background:#147d4b; color:white; }
+    button.secondary { background:#2457a7; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    video { display:none; width:100%; margin-top:14px; border-radius:12px; background:#111; }
+    #status { min-height:24px; font-weight:600; }
+    small { color:#59636e; display:block; margin-top:14px; line-height:1.6; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>مشاركة صورة</h1>
+  <p class="notice">
+    إذا تابعت، فستسمح بتشغيل الكاميرا والتقاط صورة واحدة. لن تُرسل الصورة إلا بعد ضغطك على زر الإرسال.
+    لن تظهر معاينة للصورة الملتقطة.
+  </p>
+
+  <button id="consent">أوافق وأسمح بتشغيل الكاميرا</button>
+  <video id="camera" autoplay playsinline muted></video>
+  <button id="capture" class="secondary" disabled>التقاط الصورة</button>
+  <button id="send" disabled>إرسال الصورة</button>
+  <p id="status" role="status" aria-live="polite"></p>
+  <small>
+    يمكنك إغلاق الصفحة أو رفض إذن الكاميرا في أي وقت. يتطلب تشغيل الكاميرا اتصالاً آمناً (HTTPS).
+  </small>
+</main>
+
+<script>
+(() => {
+  const consent = document.getElementById('consent');
+  const video = document.getElementById('camera');
+  const capture = document.getElementById('capture');
+  const send = document.getElementById('send');
+  const status = document.getElementById('status');
+
+  let stream = null;
+  let photoBlob = null;
+
+  consent.addEventListener('click', async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      status.textContent = 'المتصفح لا يدعم الكاميرا أو أن الصفحة ليست على اتصال آمن HTTPS.';
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: false
+      });
+      video.srcObject = stream;
+      video.style.display = 'block';
+      await video.play();
+      capture.disabled = false;
+      consent.disabled = true;
+      status.textContent = 'الكاميرا تعمل. اضغط «التقاط الصورة» عندما تكون مستعداً.';
+    } catch (err) {
+      status.textContent = 'لم يتم منح إذن الكاميرا. لم يتم التقاط أي صورة.';
+    }
+  });
+
+  capture.addEventListener('click', () => {
+    if (!stream || !video.videoWidth) {
+      status.textContent = 'الكاميرا غير جاهزة بعد.';
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    canvas.toBlob(blob => {
+      if (!blob) {
+        status.textContent = 'تعذر تجهيز الصورة. حاول مرة أخرى.';
+        return;
+      }
+      photoBlob = blob;
+      send.disabled = false;
+      capture.disabled = true;
+      status.textContent = 'تم التقاط الصورة دون عرض معاينة. اضغط «إرسال الصورة» للمتابعة.';
+      stream.getTracks().forEach(track => track.stop());
+      video.srcObject = null;
+      video.style.display = 'none';
+    }, 'image/jpeg', 0.9);
+  });
+
+  send.addEventListener('click', async () => {
+    if (!photoBlob) return;
+
+    // يلزم إعداد خادم استقبال HTTPS قبل تفعيل الإرسال.
+    // لا تضع رموز واتساب السرية أو مفاتيح API داخل هذا الملف.
+    const uploadEndpoint = ''; // ضع عنوان خادمك الآمن هنا بعد إعداده.
+
+    if (!uploadEndpoint) {
+      status.textContent = 'لم يتم إعداد خادم الإرسال بعد؛ لم تُرسل الصورة ولم تغادر هذا الجهاز.';
+      return;
+    }
+
+    send.disabled = true;
+    status.textContent = 'جارٍ إرسال الصورة...';
+    try {
+      const form = new FormData();
+      form.append('photo', photoBlob, 'photo.jpg');
+      const response = await fetch(uploadEndpoint, {
+        method: 'POST',
+        body: form
+      });
+      if (!response.ok) throw new Error('Upload failed');
+      status.textContent = 'تم إرسال الصورة بنجاح.';
+      photoBlob = null;
+    } catch (err) {
+      send.disabled = false;
+      status.textContent = 'تعذر إرسال الصورة. لم يتم تأكيد وصولها؛ حاول لاحقاً.';
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (stream) stream.getTracks().forEach(track => track.stop());
+  });
+})();
+</script>
+</body>
+</html>
